@@ -24,25 +24,25 @@ body{display:flex;flex-direction:column;overflow:hidden;}
 /* ---------- Top Bar (carved dark timber) ---------- */
 #topbar{display:flex;align-items:center;gap:14px;padding:8px 14px;
   background:linear-gradient(180deg,#3a2212 0%,#2d1a0d 60%,#25140a 100%);
-  border-bottom:3px solid #1c1006;color:var(--parchment);flex-wrap:nowrap;gap:8px;padding:6px 12px;
+  border-bottom:3px solid #1c1006;color:var(--parchment);flex-wrap:nowrap;gap:6px;padding:6px 10px;overflow-x:auto;overflow-y:hidden;
   box-shadow:inset 0 1px 0 rgba(255,220,150,.12), inset 0 -2px 0 rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.5);
   position:relative;}
 #topbar::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:3px;
   background:linear-gradient(90deg,transparent,#4f7a3a 15%,#7fb069 50%,#4f7a3a 85%,transparent);
   opacity:.85;pointer-events:none;}
-#topbar h1{font-size:1.15rem;letter-spacing:1px;color:#f7edd0;text-shadow:0 1px 2px rgba(0,0,0,.5);font-family:"Lora",Georgia,serif;white-space:nowrap;flex-shrink:0;}
+#topbar h1{font-size:1.05rem;letter-spacing:1px;color:#f7edd0;text-shadow:0 1px 2px rgba(0,0,0,.5);font-family:"Lora",Georgia,serif;white-space:nowrap;flex-shrink:0;}
 #topbar h1 span{color:#d9b96c;}
 .badge{background:linear-gradient(180deg,#f3e5c0,#e2cf9e);border:1px solid #9c8359;border-radius:10px;
   padding:4px 9px;font-size:0.78rem;color:#3a2c14;box-shadow:inset 0 1px 0 rgba(255,255,255,.5);
-  white-space:nowrap;flex-shrink:0;}
+  white-space:nowrap;min-width:0;}
 .badge b{color:#8a4b2d;}
 #teamScore{display:flex;gap:8px;}
-.teamTile{border-radius:10px;padding:4px 9px;font-size:0.78rem;font-weight:600;color:#fff;min-width:96px;text-align:center;
+.teamTile{border-radius:10px;padding:4px 7px;font-size:0.76rem;font-weight:600;color:#fff;min-width:0;text-align:center;
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.35), 0 1px 3px rgba(0,0,0,.4);border:1px solid rgba(0,0,0,.3);
   white-space:nowrap;flex-shrink:0;}
 #topbar .spacer{flex:1;min-width:0;}
 button{font-family:inherit;cursor:pointer;border:none;border-radius:10px;padding:8px 16px;font-weight:600;font-size:.9rem;transition:filter .15s, transform .05s;}
-#topbar button{white-space:nowrap;flex-shrink:0;padding:6px 12px;font-size:.8rem;}
+#topbar button{white-space:nowrap;flex-shrink:0;padding:5px 9px;font-size:.74rem;}
 button:hover{filter:brightness(1.1);} button:active{transform:scale(.97);}
 button:disabled{opacity:.45;cursor:not-allowed;filter:none;}
 .btn-reset{background:#b0563f;color:#fff;}
@@ -187,8 +187,14 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
   border-radius:14px;padding:16px;text-align:center;font-size:1.3rem;font-weight:800;margin-bottom:14px;}
 .archBadge{display:inline-flex;align-items:center;gap:8px;background:#2c4335;color:#fff;border-radius:12px;padding:6px 14px;font-weight:700;font-family:"Nunito",sans-serif;}
 .hidden{display:none !important;}
+.roomBadge{background:#4a331c;color:#f3e5c0;border:1px solid #9c8359;border-radius:10px;padding:4px 10px;
+  font-size:0.78rem;font-family:monospace;white-space:nowrap;flex-shrink:0;}
+.lobbyPlayer{background:#fffbf2;border:1px solid #bfa880;border-radius:8px;padding:4px 10px;margin:4px 0;display:flex;align-items:center;gap:8px;}
+.lobbyPlayer .slotOpen{color:#8a6a3c;font-style:italic;}
 ::-webkit-scrollbar{width:9px;} ::-webkit-scrollbar-thumb{background:#a5946a;border-radius:6px;}
 </style>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 </head>
 <body>
 
@@ -204,6 +210,7 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
   <button class="btn-debug" id="btnForceEnd" title="Fill all remaining center hexes and trigger the final End-of-Game Victory & Archetype Reveal">🏁 Force End Game</button>
   <button class="btn-debug" id="btnSim50" title="TEMP DEBUG: simulate up to 50 full turns instantly without opening any modals">🧪 Sim 50 Turns</button>
   <button class="btn-debug" id="btnMusic">🔇 Music: Off</button>
+  <span class="roomBadge hidden" id="roomBadge">Room: —</span>
   <button class="btn-reset" id="btnReset">🔄 New Game / Reset</button>
 </div>
 
@@ -265,20 +272,81 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
     <h2>🦉 Welcome to The Habitagon</h2>
     <div class="sub">A mental-health &amp; personality strategy board game. Capture the Azure center, collect translucent Color Tokens, and reveal your inner animal archetype.</div>
     <div class="setup-section">
-      <h3>1. Number of Players (2–6)</h3>
-      <div class="seg" id="segPlayers"></div>
+      <h3>Game Mode</h3>
+      <div class="seg" id="segMode">
+        <button class="sel" data-mode="local">🤝 Local Pass-and-Play</button>
+        <button data-mode="create">🌐 Create Online Room</button>
+        <button data-mode="join">🔗 Join Online Room</button>
+      </div>
     </div>
-    <div class="setup-section">
-      <h3>2. Number of Teams</h3>
-      <div class="seg" id="segTeams"></div>
-      <div style="font-size:.75rem;color:#6b5f42;margin-top:6px;">With 2 teams &amp; an even player count, teammates start on opposite corners of the hexagon.</div>
+    <div id="localSetup">
+      <div class="setup-section">
+        <h3>1. Number of Players (2–6)</h3>
+        <div class="seg" id="segPlayers"></div>
+      </div>
+      <div class="setup-section">
+        <h3>2. Number of Teams</h3>
+        <div class="seg" id="segTeams"></div>
+        <div style="font-size:.75rem;color:#6b5f42;margin-top:6px;">With 2 teams &amp; an even player count, teammates start on opposite corners of the hexagon.</div>
+      </div>
+      <div class="setup-section">
+        <h3>3. Player Profiles — name, animal avatar &amp; why</h3>
+        <div id="playerRows"></div>
+      </div>
+      <div style="text-align:center;">
+        <button class="btn-primary" id="btnStartGame">🌱 Start Game</button>
+      </div>
     </div>
-    <div class="setup-section">
-      <h3>3. Player Profiles — name, animal avatar &amp; why</h3>
-      <div id="playerRows"></div>
-    </div>
-    <div style="text-align:center;">
-      <button class="btn-primary" id="btnStartGame">🌱 Start Game</button>
+    <div id="onlineSetup" style="display:none;">
+      <div id="createOnline" style="display:none;">
+        <div class="setup-section">
+          <h3>Room Capacity</h3>
+          <div class="seg" id="segOnlinePlayers"></div>
+          <div style="font-size:.75rem;color:#6b5f42;margin-top:6px;">Other players join your room code until it's full.</div>
+        </div>
+        <div class="setup-section">
+          <h3>Your Profile (Player 1 — Host)</h3>
+          <div class="playerRow">
+            <span style="font-weight:700;min-width:70px;">P1</span>
+            <input type="text" id="hostName" placeholder="Name" value="Host">
+            <select id="hostAnimal"></select>
+            <input type="text" class="reason" id="hostReason" placeholder="Why do you identify with this animal?">
+          </div>
+        </div>
+        <div style="text-align:center;">
+          <button class="btn-primary" id="btnCreateRoom">🌐 Create Room</button>
+        </div>
+      </div>
+      <div id="joinOnline" style="display:none;">
+        <div class="setup-section">
+          <h3>Join a Friend's Room</h3>
+          <div class="playerRow">
+            <input type="text" id="joinCode" placeholder="Room Code (e.g. HAB42)" style="flex:1;text-transform:uppercase;">
+          </div>
+          <div class="playerRow">
+            <span style="font-weight:700;min-width:70px;">You</span>
+            <input type="text" id="joinName" placeholder="Name">
+            <select id="joinAnimal"></select>
+            <input type="text" class="reason" id="joinReason" placeholder="Why do you identify with this animal?">
+          </div>
+        </div>
+        <div style="text-align:center;">
+          <button class="btn-primary" id="btnJoinRoom">🔗 Join Room</button>
+        </div>
+      </div>
+      <div id="lobbyBox" style="display:none;">
+        <div class="setup-section" style="background:#eef7ee;">
+          <h3>🌳 Waiting Room <span id="roomCodeBadge" style="background:#4a331c;color:#f3e5c0;padding:2px 10px;border-radius:8px;font-family:monospace;"></span></h3>
+          <div style="margin:8px 0;">
+            <button class="btn-debug" id="btnCopyCode">📋 Copy Room Code</button>
+            <span id="lobbyStatus" style="font-size:.8rem;color:#4a331c;"></span>
+          </div>
+          <div id="lobbyPlayers" style="font-size:.85rem;line-height:1.6;"></div>
+        </div>
+        <div style="text-align:center;">
+          <button class="btn-primary" id="btnStartJourney" disabled>🌱 Start Journey</button>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -570,6 +638,136 @@ function shuffle(arr){ for(let i=arr.length-1;i>0;i--){const j=rnd(i+1);[arr[i],
 
 /* ---------- Persistence (localStorage) ---------- */
 const SAVE_KEY="habitagon_save_v1";
+
+/* ---------- Online Multiplayer (Firestore) ---------- */
+const firebaseConfig = {
+  apiKey: "AIzaSyAcn_jm5Rb8uU1h8U39Gy5nhIyzAFneIzs",
+  authDomain: "the-habitagon.firebaseapp.com",
+  projectId: "the-habitagon",
+  storageBucket: "the-habitagon.firebasestorage.app",
+  messagingSenderId: "183401797238",
+  appId: "1:183401797238:web:4a93fcad91b83c341e7157",
+  measurementId: "G-F98H6KL6JT"
+};
+if (typeof firebase!=="undefined" && !firebase.apps.length) firebase.initializeApp(firebaseConfig);
+const db = (typeof firebase!=="undefined") ? firebase.firestore() : null;
+
+let roomCode = null;          // active online room (null = local pass-and-play)
+let localPlayerId = null;     // this browser's player id in the room
+let isHost = false;           // whether this browser created the room
+let lastWriteId = null;       // last snapshot write id authored by this client (echo guard)
+let roomUnsub = null;         // onSnapshot unsubscribe handle
+
+function makeRoomCode(){
+  const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code="";
+  for(let i=0;i<5;i++) code+=chars[rnd(chars.length)];
+  return code;
+}
+function serializeState(){
+  const board=[...G.board.values()].map(h=>({q:h.q,r:h.r,type:h.type,capturedBy:h.capturedBy,treasureClaimed:h.treasureClaimed}));
+  const state={
+    players:G.players, teams:G.teams, turnOrder:G.turnOrder.map(p=>p.id),
+    cur:G.cur, turnNum:G.turnNum, treasureClaimed:G.treasureClaimed,
+    stepsLeft:G.stepsLeft, rolled:G.rolled, visitedThisTurn:G.visitedThisTurn,
+    phase:G.phase==="rolling"?"idle":G.phase, pendingSkillRoll:G.pendingSkillRoll??null,
+    lastRoll:G.lastRoll??null, owlUsed:G.owlUsed, gameOver:G.gameOver,
+    board, log:G.logLines,
+    decks:{treasure:G.treasureDeck,chance:G.chanceDeck}, skillPool:G.skillPool,
+    lastWriteId
+  };
+  // Firestore rejects `undefined` property values — recursively strip them (→ null) so no
+  // undefined can ever reach .set()/.update(), even from nested players/decks arrays
+  const sanitize=(v)=>{
+    if(v===undefined) return null;
+    if(Array.isArray(v)) return v.map(sanitize);
+    if(v!==null && typeof v==="object"){
+      const out={};
+      for(const k of Object.keys(v)){
+        if(v[k]!==undefined) out[k]=sanitize(v[k]);
+      }
+      return out;
+    }
+    return v;
+  };
+  return sanitize(state);
+}
+function applyRemoteState(s){
+  if(!s||!s.players||!s.players.length||!s.board||!s.board.length) return;
+  G.players=s.players;
+  G.teams=s.teams;
+  // re-bind p.team to the canonical G.teams entry (JSON.parse breaks reference identity)
+  G.players.forEach(p => { p.team = G.teams[p.teamIdx] || G.teams.find(t => t.name === p.team?.name) || G.teams[0]; });
+  const byId=new Map(G.players.map(p=>[p.id,p]));
+  G.turnOrder=s.turnOrder.map(id=>byId.get(id)).filter(Boolean);
+  G.cur=s.cur||0; G.turnNum=s.turnNum||1;
+  G.treasureClaimed=s.treasureClaimed||0;
+  G.stepsLeft=s.stepsLeft||0;
+  G.rolled=s.rolled||false;
+  G.visitedThisTurn=s.visitedThisTurn||[];
+  G.pendingSkillRoll=s.pendingSkillRoll??null;
+  G.lastRoll=s.lastRoll??null;
+  G.owlUsed=!!s.owlUsed;
+  G.gameOver=!!s.gameOver;
+  G.treasureDeck=s.decks&&s.decks.treasure?s.decks.treasure:shuffle(TREASURE_Q.slice());
+  G.chanceDeck=s.decks&&s.decks.chance?s.decks.chance:shuffle(CHANCE_Q.slice());
+  G.skillPool=s.skillPool||[];
+  G.board=new Map();
+  for(const t of s.board){
+    G.board.set(G.key(t.q,t.r),{q:t.q,r:t.r,type:t.type,capturedBy:t.capturedBy,
+      treasureClaimed:!!t.treasureClaimed,el:null,iconEl:null});
+  }
+  G.logLines=s.log||[];
+  if(G.phase!=="idle") G.phase="idle";
+  G.stepsLeft=Math.min(G.stepsLeft,0); G.visitedThisTurn=G.visitedThisTurn||[];
+  renderBoard();
+  updateBoardColors(); refreshPlayers(); updateHUD();
+  // rebuild the log body from the synced history
+  $("logBody").innerHTML="";
+  for(const line of G.logLines){ const d=document.createElement("div"); d.textContent=line; $("logBody").appendChild(d); }
+  $("logBody").scrollTop=1e6;
+  if(G.gameOver) showReveal();
+}
+function pushState(){
+  // write the serialized game state to the room after any local mutation
+  if(!roomCode||!db) return;
+  lastWriteId="w"+Date.now()+"-"+rnd(9999);
+  const data=serializeState();
+  data.lastWriteId=lastWriteId;
+  db.collection("rooms").doc(roomCode).set({status:"playing",state:data},{merge:true}).catch(()=>{});
+}
+function subscribeRoom(){
+  if(!roomCode||!db) return;
+  if(roomUnsub) roomUnsub();
+  roomUnsub=db.collection("rooms").doc(roomCode).onSnapshot(snap=>{
+    const data=snap.data();
+    if(!data) return;
+    // lobby updates: keep the waiting room in sync for both host and joiners
+    if(data.status==="lobby"&&data.players){
+      renderLobby(data.players);
+      return;
+    }
+    if(data.status!=="playing"||!data.state) return;
+    // ignore echoes of our own writes
+    if(data.state.lastWriteId&&data.state.lastWriteId===lastWriteId) return;
+    applyRemoteState(data.state);
+  },()=>{ /* connection errors are non-fatal; local state remains */ });
+}
+function renderLobby(players){
+  const box=$("lobbyPlayers");
+  box.innerHTML="";
+  players.forEach(p=>{
+    const d=document.createElement("div");
+    d.className="lobbyPlayer";
+    d.innerHTML=p.joined
+      ? `${animalEmoji(p.animal)} <b>${p.name}</b> <span style="color:#6b5f42;font-size:.75rem;">— “${p.reason}”</span>`
+      : `<span class="slotOpen">Waiting for player ${p.id+1}…</span>`;
+    box.appendChild(d);
+  });
+  const joined=players.filter(p=>p.joined).length;
+  $("lobbyStatus").textContent=joined+" of "+players.length+" players joined";
+  if(isHost) $("btnStartJourney").disabled = joined<2;
+}
 function saveGame(){
   try{
     if(!G || !G.players.length || G.phase==="setup") return;
@@ -947,19 +1145,21 @@ function updateHUD(){
   $("discY").style.display=p.tokens.Yellow?"block":"none";
   const sk=$("hudSkills"); sk.innerHTML="";
   if(!p.skills.length) sk.textContent="None";
+  const onlineWait = roomCode!==null && !(currentPlayer()&&currentPlayer().id===localPlayerId);
   p.skills.forEach((s,i)=>{
     const row=document.createElement("div"); row.className="skill-btn-row";
     const b=document.createElement("button"); b.className="skillBtn";
     b.innerHTML=`<b>${SKILLS[s].label}</b><small>${SKILLS[s].desc}</small>`;
     b.title=SKILLS[s].desc;
-    const usable = !G.gameOver && (G.phase==="idle"||G.phase==="moving") && !G.targeting && canUseSkill(s,p);
+    const usable = !G.gameOver && (G.phase==="idle"||G.phase==="moving") && !G.targeting && !onlineWait && canUseSkill(s,p);
     b.disabled=!usable;
     b.onclick=()=>activateSkill(i);
     row.appendChild(b);
     sk.appendChild(row);
   });
-  $("btnRoll").disabled = G.gameOver || G.phase!=="idle" || !!G.targeting;
-  $("btnEnd").disabled = G.gameOver || G.phase==="modal" || !!G.targeting;
+  $("btnRoll").disabled = G.gameOver || G.phase!=="idle" || !!G.targeting || onlineWait;
+  $("btnEnd").disabled = G.gameOver || G.phase==="modal" || !!G.targeting || onlineWait;
+  if(onlineWait) $("actionStatus").textContent="⏳ Waiting for "+currentPlayer().name+" to play...";
   $("turnNum").textContent=G.turnNum;
   $("teamBanner").textContent=p.team.name;
   $("teamBanner").style.color=p.team.color;
@@ -1171,6 +1371,7 @@ function clearHighlights(){
 function onHexClick(h){
   if(G.targeting){ handleTargetClick(h); return; }
   if(G.phase!=="moving") return;
+  if(!isMyTurnNow()) return;
   const p=currentPlayer();
   if(!h.el.classList.contains("moveable")) return;
   // move one step
@@ -1178,7 +1379,9 @@ function onHexClick(h){
   G.visitedThisTurn.push(G.key(h.q,h.r));
   G.stepsLeft--;
   saveGame();
+  pushState();
   refreshPlayers();
+  renderTracks();
   if(G.stepsLeft>0){
     highlightMoves();
     $("turnBanner").innerHTML=`Move <b>${G.stepsLeft}</b> more step${G.stepsLeft===1?"":"s"}`;
@@ -1188,6 +1391,15 @@ function onHexClick(h){
     $("stepsInfo").textContent="Landed — resolving hex…";
     endMovementResolve();
   }
+}
+function isMyTurnNow(){
+  if(roomCode===null) return true; // local pass-and-play: always my turn
+  const cur=currentPlayer();
+  const mine=cur && cur.id===localPlayerId;
+  if(!mine){
+    $("actionStatus").textContent="⏳ Waiting for "+(cur?cur.name:"…")+" to play...";
+  }
+  return mine;
 }
 function endMovementResolve(){
   G.phase="resolving";
@@ -1214,10 +1426,17 @@ function resolveHex(p, pos, done){
     done(); return;
   }
   if(h.type==="treasure"){
+    // private reflection: only the acting player's browser opens the card in online mode
+    if(roomCode!==null && p.id!==localPlayerId){
+      log(`🤔 ${p.name} is reflecting on a card...`);
+      $("actionStatus").textContent=`🤔 ${p.name} is reflecting on a card...`;
+      done(); return;
+    }
     if(!G.treasureDeck.length) G.treasureDeck=shuffle(TREASURE_Q.slice());
     const [q,yes,no]=G.treasureDeck.pop();
     const canClaim = !h.treasureClaimed;
     openQuestion("TREASURE ⭐", q, yes, no, (answer,color)=>{
+      pushState();
       let msg="";
       if(canClaim){
         // roll 1d6 for the claim attempt
@@ -1257,9 +1476,16 @@ function resolveHex(p, pos, done){
     return;
   }
   if(h.type==="chance"){
+    // private reflection: only the acting player's browser opens the card in online mode
+    if(roomCode!==null && p.id!==localPlayerId){
+      log(`🤔 ${p.name} is reflecting on a card...`);
+      $("actionStatus").textContent=`🤔 ${p.name} is reflecting on a card...`;
+      done(); return;
+    }
     if(!G.chanceDeck.length) G.chanceDeck=shuffle(CHANCE_Q.slice());
     const [q,yes,no]=G.chanceDeck.pop();
     openQuestion("CHANCE ?", q, yes, no, (answer,color)=>{
+      pushState();
       p.tokens[color]++;
       const skill=drawSkill(p);
       $("qText").classList.add("hidden");
@@ -1312,6 +1538,7 @@ function openQuestion(tag, text, yesColor, noColor, onAnswer){
 $("qClose").onclick=()=>{
   $("questionBackdrop").classList.add("hidden");
   G.phase="resolving";
+  pushState();
   const cb=qCallback; qCallback=null;
   if(pendingDone){ const d=pendingDone; pendingDone=null; d(); }
 };
@@ -1332,7 +1559,7 @@ function advanceTurn(){
   if(p.frozen){ p.frozen=false; skipped=true; log(`❄️ ${p.name} is frozen and skips this turn.`,true); }
   G.rolled=false; G.stepsLeft=0; G.visitedThisTurn=[]; G.pendingSkillRoll=null; G.lastRoll=null; G.owlUsed=false;
   G.phase="idle";
-  saveGame();
+  saveGame(); pushState();
   if(skipped){ $("diceFace").textContent="🎲"; updateHUD(); refreshPlayers(); window.setTimeout(advanceTurn,700); return; }
   updateHUD();
   refreshPlayers();
@@ -1361,7 +1588,7 @@ function activateSkill(idx){
   const use=()=>{
     p.skills.splice(p.skills.indexOf(s),1);
     G.skillPool.push(s);              // used tokens return to the shared pool
-    saveGame();
+    saveGame(); pushState();
     log(`✨ ${p.name} uses ${SKILLS[s].label}.`,true);
     updateHUD();
   };
@@ -1534,6 +1761,7 @@ function triggerVictory(){
   G.gameOver=true;
   G.phase="modal";
   $("actionStatus").textContent="Game Over — click Preview Archetype Reveal to view results.";
+  pushState();
   updateHUD();
   showReveal();
 }
@@ -1956,7 +2184,13 @@ $("btnSim50").onclick=()=>{
   }
 };
 /* ---------- Reset ---------- */
-$("btnReset").onclick=()=>{ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} location.reload(); };
+$("btnReset").onclick=()=>{
+  try{ localStorage.removeItem(SAVE_KEY); }catch(e){}
+  try{ sessionStorage.removeItem("roomCode"); sessionStorage.removeItem("localPlayerId"); }catch(e){}
+  if(roomUnsub){ roomUnsub(); roomUnsub=null; }
+  roomCode=null; localPlayerId=null;
+  location.reload();
+};
 
 /* ---------- Zoom & Pan ---------- */
 (function(){
@@ -1995,15 +2229,38 @@ $("btnReset").onclick=()=>{ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} 
 /* ---------- Boot ---------- */
 G=freshState();
 G.owlUsed=false;
+// online room persistence: resume the lobby/match if this browser was part of a room
+try{
+  const savedRoom=sessionStorage.getItem("roomCode");
+  if(savedRoom){ roomCode=savedRoom; isHost=sessionStorage.getItem("localPlayerId")==="0"; localPlayerId=parseInt(sessionStorage.getItem("localPlayerId")||"0"); }
+}catch(e){}
 if(loadGame()){
   // restore the saved match: skip setup, rebuild board & HUD, continue the turn
   $("setupBackdrop").classList.add("hidden");
   renderBoard();
   updateHUD();
-  log("💾 Saved game restored — continuing from your last turn.",true);
+  if(roomCode){
+    $("roomBadge").textContent="Room: "+roomCode;
+    $("roomBadge").classList.remove("hidden");
+    log("🌐 Online room "+roomCode+" resumed — waiting for the next state sync…",true);
+    subscribeRoom();
+  }else{
+    log("💾 Saved game restored — continuing from your last turn.",true);
+  }
 }else{
   initSetup();
-  log("Welcome! Configure your game in the setup panel.");
+  if(roomCode){
+    $("roomBadge").textContent="Room: "+roomCode;
+    $("roomBadge").classList.remove("hidden");
+    // re-enter the lobby: fetch the room's players and resubscribe
+    $("lobbyBox").style.display="block";
+    $("localSetup").style.display="none";
+    $("roomCodeBadge").textContent=roomCode;
+    subscribeRoom();
+    log("🌐 Reconnected to room "+roomCode+" — waiting in the lobby…",true);
+  }else{
+    log("Welcome! Configure your game in the setup panel.");
+  }
 }
 
 /* ---------- Background Music (looping, with persistence & autoplay handling) ---------- */
@@ -2039,6 +2296,158 @@ $("btnMusic").onclick=()=>{
 };
 // restore the persisted preference on load: muted users stay silent until they toggle
 updateMusicBtn();
+
+/* ---------- Online Lobby: mode selector, create/join, host Start Journey ---------- */
+(function(){
+  // populate the animal dropdowns for online profiles
+  const hostSel=$("hostAnimal"), joinSel=$("joinAnimal");
+  ANIMALS.forEach(a=>{
+    hostSel.insertAdjacentHTML("beforeend",`<option value="${a.id}">${a.emoji} ${a.id}</option>`);
+    joinSel.insertAdjacentHTML("beforeend",`<option value="${a.id}">${a.emoji} ${a.id}</option>`);
+  });
+  // capacity segment for room creation
+  const seg=$("segOnlinePlayers");
+  let cap=4;
+  for(let n=2;n<=6;n++){
+    const b=document.createElement("button");
+    b.textContent=n;
+    if(n===cap)b.classList.add("sel");
+    b.onclick=()=>{ cap=n; [...seg.children].forEach(c=>c.classList.remove("sel")); b.classList.add("sel"); };
+    seg.appendChild(b);
+  }
+  // mode selector: show/hide the right setup panes.
+  // Note: Create/Join forms live inside #onlineSetup, so that wrapper must be shown too.
+  let mode="local";
+  const panes={local:$("localSetup"),create:$("createOnline"),join:$("joinOnline")};
+  const showMode=(m)=>{
+    mode=m;
+    [...$("segMode").children].forEach(c=>c.classList.remove("sel"));
+    const btn=[...$("segMode").children].find(c=>c.dataset.mode===m);
+    if(btn) btn.classList.add("sel");
+    // wrapper: the online container hosts both Create and Join panels
+    $("onlineSetup").style.display=(m==="local")?"none":"block";
+    // inner panels: exactly the active mode's panel is visible, the others hidden
+    for(const k in panes) panes[k].style.display=(k===m)?"block":"none";
+    $("lobbyBox").style.display="none";
+  };
+  [...$("segMode").children].forEach(b=>{
+    b.onclick=()=>showMode(b.dataset.mode);
+  });
+  showMode("local");   // explicit initial state: Local Pass-and-Play, others hidden
+  // ---- Create Online Room ----
+  $("btnCreateRoom").onclick=async()=>{
+    if(!db){ alert("Online mode unavailable (Firebase failed to load)."); return; }
+    const name=$("hostName").value.trim()||"Host";
+    const animal=$("hostAnimal").value;
+    const reason=$("hostReason").value.trim()||("Identifies with the "+animal);
+    let code=makeRoomCode();
+    // retry a few times if the code somehow collides
+    for(let tries=0;tries<5;tries++){
+      try{
+        const ref=db.collection("rooms").doc(code);
+        const doc=await ref.get();
+        if(!doc.exists) break;
+        code=makeRoomCode();
+      }catch(e){ break; }
+    }
+    roomCode=code; localPlayerId=0; isHost=true;
+    sessionStorage.setItem("roomCode",code);
+    sessionStorage.setItem("localPlayerId","0");
+    const slots=[];
+    for(let i=0;i<cap;i++){
+      slots.push(i===0
+        ? {joined:true,name,animal,reason,teamIdx:i%2}
+        : {joined:false,name:"",animal:"",reason:"",teamIdx:i%2});
+    }
+    try{
+      await db.collection("rooms").doc(code).set({status:"lobby",players:slots});
+    }catch(e){ alert("Could not create the room: "+e.message); return; }
+    $("roomCodeBadge").textContent=code;
+    $("roomBadge").textContent="Room: "+code;
+    $("roomBadge").classList.remove("hidden");
+    $("createOnline").style.display="none";
+    $("lobbyBox").style.display="block";
+    renderLobby(slots);
+    subscribeRoom();
+  };
+  // ---- Join Online Room ----
+  $("btnJoinRoom").onclick=async()=>{
+    if(!db){ alert("Online mode unavailable (Firebase failed to load)."); return; }
+    const code=$("joinCode").value.trim().toUpperCase();
+    if(!code){ alert("Enter a room code."); return; }
+    try{
+      const ref=db.collection("rooms").doc(code);
+      const doc=await ref.get();
+      if(!doc.exists){ alert("Room not found — check the code."); return; }
+      const data=doc.data();
+      if(data.status!=="lobby"){ alert("This game has already started."); return; }
+      const slot=data.players.find(s=>!s.joined);
+      if(!slot){ alert("This room is full."); return; }
+      slot.joined=true;
+      slot.name=$("joinName").value.trim()||("Player "+(data.players.indexOf(slot)+1));
+      slot.animal=$("joinAnimal").value;
+      slot.reason=$("joinReason").value.trim()||("Identifies with the "+slot.animal);
+      localPlayerId=data.players.indexOf(slot);
+      isHost=false;
+      roomCode=code;
+      sessionStorage.setItem("roomCode",code);
+      sessionStorage.setItem("localPlayerId",String(localPlayerId));
+      await ref.set({players:data.players},{merge:true});
+      $("roomCodeBadge").textContent=code;
+      $("roomBadge").textContent="Room: "+code;
+      $("roomBadge").classList.remove("hidden");
+      $("joinOnline").style.display="none";
+      $("lobbyBox").style.display="block";
+      renderLobby(data.players);
+      subscribeRoom();
+    }catch(e){ alert("Could not join the room: "+e.message); }
+  };
+  // ---- Copy Room Code ----
+  $("btnCopyCode").onclick=()=>{
+    const code=$("roomCodeBadge").textContent;
+    if(navigator.clipboard) navigator.clipboard.writeText(code).then(()=>{ $("lobbyStatus").textContent="Copied!"; });
+    else $("lobbyStatus").textContent="Code: "+code;
+  };
+  // ---- Host Start Journey: build board, assign teams/corners, roll order, go live ----
+  $("btnStartJourney").onclick=async()=>{
+    if(!roomCode||!db||!isHost) return;
+    try{
+      const doc=await db.collection("rooms").doc(roomCode).get();
+      const data=doc.data();
+      const joined=data.players.filter(p=>p.joined);
+      if(joined.length<2){ alert("Need at least 2 players."); return; }
+      // build the actual G state from the lobby roster
+      G=freshState();
+      G.teams=TEAM_DEFS.slice(0,2);
+      G.players=joined.map((p,i)=>({id:i,name:p.name,animal:p.animal,reason:p.reason,
+        team:G.teams[p.teamIdx%2],teamIdx:p.teamIdx%2,corner:i%6,hab:0,
+        tokens:{Magenta:0,Cyan:0,Yellow:0},skills:[],pos:null,home:null,
+        frozen:false,skipNext:false,immune:false}));
+      G.skillPool=shuffle(ANIMALS.map(a=>a.id));
+      G.players.forEach(p=>{
+        p.skills.push(p.animal);
+        const idx=G.skillPool.indexOf(p.animal); if(idx>=0) G.skillPool.splice(idx,1);
+      });
+      G.players.filter(pl=>pl.animal==="Fox").forEach(pl=>{
+        if(G.skillPool.length){ const s=G.skillPool.pop(); pl.skills.push(s); }
+      });
+      G.treasureDeck=shuffle(TREASURE_Q.slice());
+      G.chanceDeck=shuffle(CHANCE_Q.slice());
+      buildBoard();
+      placePlayersAtCorners();
+      rollForTurnOrder();
+      $("setupBackdrop").classList.add("hidden");
+      G.phase="idle";
+      renderBoard();
+      updateHUD();
+      log("🌐 Online journey started with "+joined.length+" players!",true);
+      pushState();
+      // flip the room to "playing" — joiners' snapshots will applyRemoteState
+      await db.collection("rooms").doc(roomCode).set({status:"playing"},{merge:true});
+    }catch(e){ alert("Could not start: "+e.message); }
+  };
+  // an online joiner whose host already started: detect status flips via subscribeRoom
+})();
 
 /* ---------- Fireflies ---------- */
 (function(){
