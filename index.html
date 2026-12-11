@@ -152,12 +152,12 @@ svg .hex.captured{stroke:#fff;stroke-width:2;}
 .playerDot{stroke:#fff;stroke-width:1.6;pointer-events:none;}
 .playerEmoji{font-size:12px;pointer-events:none;text-anchor:middle;}
 
-/* ---------- Modals ---------- */
+/* ---------- Modals (scroll-safe: outer shell draws the frame, inner wrapper scrolls) ---------- */
 .modal-backdrop{position:fixed;inset:0;background:rgba(15,25,18,.75);display:flex;align-items:center;justify-content:center;z-index:50;backdrop-filter:blur(3px);}
-.modal{background:#fbf7ec;border:4px solid #4a331c;border-radius:18px;padding:24px;max-width:640px;width:92%;max-height:88vh;overflow-y:auto;
-  box-shadow:0 10px 40px rgba(0,0,0,.5);position:relative;}
-.modal::before{content:"";position:absolute;inset:8px;border:1px solid #9c8359;border-radius:12px;
-  pointer-events:none;opacity:.7;box-shadow:inset 0 0 0 3px #fbf7ec, inset 0 0 0 4px #c9b98a;}
+.modal{background:#fbf7ec;border:3px solid #7c6244;border-radius:16px;max-width:640px;width:92%;max-height:88vh;
+  box-shadow:inset 0 0 0 5px #f7f0dc, inset 0 0 0 6.5px #d5cab0, 0 18px 45px rgba(0,0,0,0.45);
+  box-sizing:border-box;display:flex;flex-direction:column;position:relative;padding:10px;}
+.modal-scroll{overflow-y:auto;max-height:calc(88vh - 40px);padding:14px 20px 20px;}
 .modal h2{color:var(--forest);margin-bottom:6px;font-family:"Lora",Georgia,serif;}
 .modal .sub{font-size:.85rem;color:#6b5f42;margin-bottom:14px;}
 .setup-section{background:#fffdf4;border:1px solid #c9b98a;border-radius:12px;padding:12px;margin-bottom:12px;}
@@ -165,6 +165,8 @@ svg .hex.captured{stroke:#fff;stroke-width:2;}
 .seg{display:flex;gap:6px;flex-wrap:wrap;}
 .seg button{background:#e6d7b0;color:var(--ink);padding:6px 14px;border-radius:9px;border:1px solid #c9b98a;}
 .seg button.sel{background:var(--forest);color:#fff;border-color:var(--forest);}
+#segMode{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+#segMode button{white-space:nowrap;padding:6px 8px;font-size:.82rem;text-align:center;}
 .playerRow{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;}
 .playerRow input[type=text]{flex:1;min-width:110px;padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:inherit;}
 .playerRow input.reason{flex:2;min-width:160px;}
@@ -215,7 +217,7 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
   <button class="btn-reset" id="btnReset">🔄 New Game / Reset</button>
 </div>
 
-<audio id="bgmAudio" src="Forest%20%26%20Meadow%20Mix.mp3" loop preload="auto"></audio>
+<audio id="bgmAudio" src="bgm.mp3" loop preload="auto"></audio>
 
 <div id="main">
   <div id="boardWrap">
@@ -270,6 +272,7 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
 <!-- ============ SETUP MODAL ============ -->
 <div class="modal-backdrop" id="setupBackdrop">
   <div class="modal">
+    <div class="modal-scroll">
     <h2>🦉 Welcome to The Habitagon</h2>
     <div class="sub">A mental-health &amp; personality strategy board game. Capture the Azure center, collect translucent Color Tokens, and reveal your inner animal archetype.</div>
     <div class="setup-section">
@@ -308,15 +311,17 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
         <div class="setup-section">
           <h3>Number of Teams</h3>
           <div class="seg" id="segOnlineTeams"></div>
-          <div style="font-size:.75rem;color:#6b5f42;margin-top:6px;">With 2 players, only 2 teams are available.</div>
+          <div style="font-size:.75rem;color:#6b5f42;margin-top:6px;" id="teamHelperText">With 2 players, only 2 teams are available.</div>
         </div>
         <div class="setup-section">
           <h3>Your Profile (Player 1 — Host)</h3>
           <div class="playerRow">
-            <span style="font-weight:700;min-width:70px;">P1</span>
+            <span style="font-weight:700;min-width:40px;">P1</span>
             <input type="text" id="hostName" placeholder="Name" value="Host">
             <select id="hostAnimal"></select>
-            <input type="text" class="reason" id="hostReason" placeholder="Why do you identify with this animal?">
+          </div>
+          <div class="playerRow">
+            <input type="text" class="reason" id="hostReason" placeholder="Why do you identify with this animal?" style="width:100%;">
           </div>
         </div>
         <div style="text-align:center;">
@@ -354,12 +359,14 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
         </div>
       </div>
     </div>
+    </div>
   </div>
 </div>
 
 <!-- ============ GENERIC QUESTION MODAL ============ -->
 <div class="modal-backdrop hidden" id="questionBackdrop">
   <div class="modal" style="max-width:560px;">
+    <div class="modal-scroll">
     <span class="card-tag" id="qTag">TREASURE</span>
     <div class="question-text" id="qText">…</div>
     <div class="roll-banner hidden" id="qRollInfo"></div>
@@ -369,16 +376,19 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
     </div>
     <div class="result-line hidden" id="qResult"></div>
     <div style="text-align:center;margin-top:14px;"><button class="btn-primary hidden" id="qClose">Continue</button></div>
+    </div>
   </div>
 </div>
 
 <!-- ============ REVEAL MODAL ============ -->
 <div class="modal-backdrop hidden" id="revealBackdrop">
   <div class="modal" style="max-width:760px;">
+    <div class="modal-scroll">
     <div class="winner-banner" id="winnerBanner"></div>
     <div id="revealCards"></div>
     <div style="text-align:center;margin-top:10px;">
       <button class="btn-primary" id="btnCloseReveal">Close</button>
+    </div>
     </div>
   </div>
 </div>
@@ -2307,12 +2317,41 @@ if(loadGame()){
   }
 }
 
-/* ---------- Background Music (looping, with persistence & autoplay handling) ---------- */
+/* ---------- Background Music (looping bgm.mp3, fade-in, persistence & autoplay handling) ---------- */
 const BGM_KEY="habitagon_music_pref";
+const BGM_VOLUME=0.35;
 const bgmAudio=$("bgmAudio");
-bgmAudio.volume=0.32;
+bgmAudio.loop=true;
+bgmAudio.volume=0;
 let musicMuted=false;
 try{ musicMuted = localStorage.getItem(BGM_KEY)==="off"; }catch(e){}
+
+// graceful fallback: missing/unsupported file logs a clear warning instead of throwing
+bgmAudio.addEventListener("error",()=>{
+  console.warn("Background music could not load (bgm.mp3 missing or blocked) — continuing without audio.");
+});
+
+// smooth fade from 0 to BGM_VOLUME over ~500ms
+let bgmFadeTimer=null;
+const fadeTo=(target)=>{
+  if(bgmFadeTimer) clearInterval(bgmFadeTimer);
+  const steps=25, stepTime=20, start=bgmAudio.volume, delta=target-start;
+  let i=0;
+  bgmFadeTimer=setInterval(()=>{
+    i++;
+    bgmAudio.volume=Math.min(target,Math.max(0,start+delta*(i/steps)));
+    if(i>=steps){ clearInterval(bgmFadeTimer); bgmFadeTimer=null; bgmAudio.volume=target; }
+  },stepTime);
+};
+const playBgm=()=>{
+  const p=bgmAudio.play();
+  if(p && p.catch) p.catch(()=>{ console.warn("Background music blocked until user interaction — click Music toggle to retry."); });
+  fadeTo(BGM_VOLUME);
+};
+const stopBgm=()=>{
+  if(bgmFadeTimer){ clearInterval(bgmFadeTimer); bgmFadeTimer=null; }
+  bgmAudio.pause();
+};
 
 const updateMusicBtn=()=>{
   $("btnMusic").textContent = musicMuted?"🔇 Music: Off":"🔊 Music: On";
@@ -2320,7 +2359,7 @@ const updateMusicBtn=()=>{
 const startMusicIfAllowed=()=>{
   // browsers block autoplay until a user gesture; this runs from the first click onward
   if(!musicMuted && bgmAudio.paused){
-    bgmAudio.play().then(updateMusicBtn).catch(()=>{ /* still gesture-blocked; retry on next click */ });
+    playBgm();
   }
   updateMusicBtn();
 };
@@ -2332,9 +2371,9 @@ $("btnMusic").onclick=()=>{
   musicMuted=!musicMuted;
   try{ localStorage.setItem(BGM_KEY, musicMuted?"off":"on"); }catch(e){}
   if(musicMuted){
-    bgmAudio.pause();
+    stopBgm();
   }else{
-    startMusicIfAllowed();
+    playBgm();
   }
   updateMusicBtn();
 };
@@ -2380,8 +2419,10 @@ updateMusicBtn();
         [...segTeamsOnline.children].forEach(c=>c.classList.remove("sel"));
         segTeamsOnline.children[0].classList.add("sel");
         segTeamsOnline.children[1].disabled=true;
+        $("teamHelperText").textContent="With 2 players, only 2 teams are available.";
       }else{
         segTeamsOnline.children[1].disabled=false;
+        $("teamHelperText").textContent="Divide players evenly across 2 or 3 teams.";
       }
     };
     seg.appendChild(b);
