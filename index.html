@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>The Habitagon — Mental Health &amp; Personality Strategy Board Game</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32,4 56,18 56,46 32,60 8,46 8,18' fill='%237fae8e' stroke='%233e5c46' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='12' fill='%23a4d8b0'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,600;0,700;1,600&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -44,7 +45,7 @@ body{display:flex;flex-direction:column;overflow:hidden;}
 button{font-family:inherit;cursor:pointer;border:none;border-radius:10px;padding:8px 16px;font-weight:600;font-size:.9rem;transition:filter .15s, transform .05s;}
 #topbar button{white-space:nowrap;flex-shrink:0;padding:5px 9px;font-size:.74rem;}
 button:hover{filter:brightness(1.1);} button:active{transform:scale(.97);}
-button:disabled{opacity:.45;cursor:not-allowed;filter:none;}
+button:disabled{opacity:0.4 !important;filter:grayscale(0.5);cursor:not-allowed !important;pointer-events:none !important;}
 .btn-reset{background:#b0563f;color:#fff;}
 .btn-debug{background:#5c4326;color:#f3e5c0;font-size:.75rem;padding:6px 10px;border:1px solid #8a6a3c;}
 
@@ -303,6 +304,11 @@ select{padding:6px 8px;border:1px solid #c9b98a;border-radius:8px;font-family:in
           <h3>Room Capacity</h3>
           <div class="seg" id="segOnlinePlayers"></div>
           <div style="font-size:.75rem;color:#6b5f42;margin-top:6px;">Other players join your room code until it's full.</div>
+        </div>
+        <div class="setup-section">
+          <h3>Number of Teams</h3>
+          <div class="seg" id="segOnlineTeams"></div>
+          <div style="font-size:.75rem;color:#6b5f42;margin-top:6px;">With 2 players, only 2 teams are available.</div>
         </div>
         <div class="setup-section">
           <h3>Your Profile (Player 1 — Host)</h3>
@@ -718,8 +724,9 @@ function applyRemoteState(s){
       treasureClaimed:!!t.treasureClaimed,el:null,iconEl:null});
   }
   G.logLines=s.log||[];
-  if(G.phase!=="idle") G.phase="idle";
-  G.stepsLeft=Math.min(G.stepsLeft,0); G.visitedThisTurn=G.visitedThisTurn||[];
+  // restore the synced phase verbatim — joiners must reflect the exact turn stage
+  // (serialized "rolling" is stored as "idle", so this never resurrects a mid-animation state)
+  G.phase=(s.phase==="rolling")?"idle":(s.phase||"idle");
   renderBoard();
   updateBoardColors(); refreshPlayers(); updateHUD();
   // rebuild the log body from the synced history
@@ -729,12 +736,22 @@ function applyRemoteState(s){
   if(G.gameOver) showReveal();
 }
 function pushState(){
-  // write the serialized game state to the room after any local mutation
+  // write the serialized game state to the room after any local mutation.
+  // The state is stored as ONE JSON string (stateJson) — Firestore rejects nested arrays
+  // and undefined values inside raw nested objects.
   if(!roomCode||!db) return;
   lastWriteId="w"+Date.now()+"-"+rnd(9999);
-  const data=serializeState();
-  data.lastWriteId=lastWriteId;
-  db.collection("rooms").doc(roomCode).set({status:"playing",state:data},{merge:true}).catch(()=>{});
+  const stateJson=JSON.stringify(serializeState());
+  const payload={
+    status:"playing",
+    roomCode,
+    maxPlayers:G.players.length,
+    teamCount:G.teams.length,
+    lastWriteId,
+    updatedAt:Date.now(),
+    stateJson
+  };
+  db.collection("rooms").doc(roomCode).set(payload,{merge:true}).catch(()=>{});
 }
 function subscribeRoom(){
   if(!roomCode||!db) return;
@@ -744,16 +761,24 @@ function subscribeRoom(){
     if(!data) return;
     // lobby updates: keep the waiting room in sync for both host and joiners
     if(data.status==="lobby"&&data.players){
-      renderLobby(data.players);
+      renderLobby(data.players, data.teamCount);
       return;
     }
-    if(data.status!=="playing"||!data.state) return;
+    if(data.status!=="playing") return;
     // ignore echoes of our own writes
-    if(data.state.lastWriteId&&data.state.lastWriteId===lastWriteId) return;
-    applyRemoteState(data.state);
+    if(data.lastWriteId&&data.lastWriteId===lastWriteId) return;
+    // preferred format: stateJson string; safe fallback for legacy raw `state` objects
+    let s=null;
+    if(data.stateJson){
+      try{ s=JSON.parse(data.stateJson); }catch(e){ return; }
+    }else if(data.state){
+      s=data.state;
+    }
+    if(!s) return;
+    applyRemoteState(s);
   },()=>{ /* connection errors are non-fatal; local state remains */ });
 }
-function renderLobby(players){
+function renderLobby(players, teamCount){
   const box=$("lobbyPlayers");
   box.innerHTML="";
   players.forEach(p=>{
@@ -765,7 +790,8 @@ function renderLobby(players){
     box.appendChild(d);
   });
   const joined=players.filter(p=>p.joined).length;
-  $("lobbyStatus").textContent=joined+" of "+players.length+" players joined";
+  const tc=teamCount||(G.teams?G.teams.length:2);
+  $("lobbyStatus").textContent=joined+" of "+players.length+" players joined • "+tc+" Team"+(tc>1?"s":"");
   if(isHost) $("btnStartJourney").disabled = joined<2;
 }
 function saveGame(){
@@ -977,11 +1003,15 @@ function renderBoard(){
       for(let lp=0;lp<2;lp++){
         const ang=Math.PI*2*((p.q*3+p.r*5+lp*2.4)%6)/6;
         const lx=p.x+Math.cos(ang)*HEXSIZE*0.42, ly=p.y+Math.sin(ang)*HEXSIZE*0.42;
+        // guard: skip the lily pad if any coordinate/angle is not finite (pre-layout safety)
+        if(!Number.isFinite(lx)||!Number.isFinite(ly)||!Number.isFinite(ang)) continue;
+        const rot=((ang*57)%360).toFixed(1);
+        if(!Number.isFinite(parseFloat(rot))) continue;
         const pad=document.createElementNS(SVGNS,"ellipse");
         pad.setAttribute("cx",lx.toFixed(1)); pad.setAttribute("cy",ly.toFixed(1));
         pad.setAttribute("rx","4.5"); pad.setAttribute("ry","3.2");
         pad.setAttribute("fill","#4f9e4f"); pad.setAttribute("opacity","0.75");
-        pad.setAttribute("transform",`rotate(${(ang*57)%360} ${lx.toFixed(1)} ${ly.toFixed(1)})`);
+        pad.setAttribute("transform",`rotate(${rot} ${lx.toFixed(1)} ${ly.toFixed(1)})`);
         g.appendChild(pad);
       }
       layerDeco.appendChild(g);
@@ -1126,12 +1156,13 @@ function renderPlayersLayer(layer){
     });
   }
 }
-function refreshPlayers(){ renderPlayersLayer($("boardSvg").lastChild); }
+function refreshPlayers(){ renderPlayersLayer($("boardSvg").querySelector("g:last-of-type")); }
 
 /* ---------- HUD ---------- */
 function currentPlayer(){ return G.turnOrder[G.cur]; }
 function updateHUD(){
   const p=currentPlayer();
+  const myTurn=isMyTurn();   // single source of truth for whose buttons are live
   $("hudAvatar").textContent=animalEmoji(p.animal);
   $("hudName").textContent=p.name;
   $("hudTeam").textContent=p.team.name+" · chose "+p.animal+" — “"+p.reason+"”";
@@ -1145,7 +1176,7 @@ function updateHUD(){
   $("discY").style.display=p.tokens.Yellow?"block":"none";
   const sk=$("hudSkills"); sk.innerHTML="";
   if(!p.skills.length) sk.textContent="None";
-  const onlineWait = roomCode!==null && !(currentPlayer()&&currentPlayer().id===localPlayerId);
+  const onlineWait = !myTurn;   // in online mode, non-active players' controls stay locked
   p.skills.forEach((s,i)=>{
     const row=document.createElement("div"); row.className="skill-btn-row";
     const b=document.createElement("button"); b.className="skillBtn";
@@ -1157,9 +1188,9 @@ function updateHUD(){
     row.appendChild(b);
     sk.appendChild(row);
   });
-  $("btnRoll").disabled = G.gameOver || G.phase!=="idle" || !!G.targeting || onlineWait;
-  $("btnEnd").disabled = G.gameOver || G.phase==="modal" || !!G.targeting || onlineWait;
-  if(onlineWait) $("actionStatus").textContent="⏳ Waiting for "+currentPlayer().name+" to play...";
+  $("btnRoll").disabled = !myTurn || G.gameOver || G.phase!=="idle" || !!G.targeting;
+  $("btnEnd").disabled = !myTurn || G.gameOver || G.phase==="idle" && !G.rolled || G.phase==="modal" || !!G.targeting;
+  if(!myTurn) $("actionStatus").textContent="⏳ Waiting for "+currentPlayer().name+" to play...";
   $("turnNum").textContent=G.turnNum;
   $("teamBanner").textContent=p.team.name;
   $("teamBanner").style.color=p.team.color;
@@ -1296,13 +1327,21 @@ function rollForTurnOrder(){
 
 /* ---------- Movement ---------- */
 $("btnRoll").onclick=()=>{
-  if(G.phase!=="idle")return;
+  // hard guards: only the active online player may roll, exactly once per turn
+  if(!isMyTurn()) return;
+  if(G.gameOver) return;
+  if(G.phase!=="idle") return;
   const p=currentPlayer();
   const diceCount=(G.pendingSkillRoll&&G.pendingSkillRoll.dice===2)?2:1;
   const doubled=!!(G.pendingSkillRoll&&G.pendingSkillRoll.double);
-  const d1=1+rnd(6), d2=1+rnd(6);
+  const d1=1+rnd(6), d2=diceCount===2?1+rnd(6):0;
   const base=diceCount===2?d1+d2:d1;
   const n=doubled?base*2:base;
+  // claim the turn immediately: lock into the rolling phase, disable the button, and sync the
+  // claimed state so the same player cannot click Roll Dice twice on either screen
+  G.phase="rolling";
+  $("btnRoll").disabled=true; $("btnEnd").disabled=true;
+  pushState();
   animateDiceRoll(diceCount,[d1,d2],()=>{
     G.lastRoll=n; G.rolled=true;
     $("stepsInfo").textContent=
@@ -1311,6 +1350,7 @@ $("btnRoll").onclick=()=>{
         : `Rolled ${d1}${doubled?" ×2 = "+n:""} — click adjacent hexes to move.`;
     log(`🎲 ${p.name} rolled ${diceCount===2?`${d1}+${d2}=${base}`:d1}${doubled?" (Deer ×2 → "+n+")":""}${diceCount===2?" (Horse 2d6)":""}.`,true);
     G.pendingSkillRoll=null;
+    pushState();               // sync the rolled value + stepsLeft to the other screens
     startMovement(n);
   });
 };
@@ -1371,7 +1411,8 @@ function clearHighlights(){
 function onHexClick(h){
   if(G.targeting){ handleTargetClick(h); return; }
   if(G.phase!=="moving") return;
-  if(!isMyTurnNow()) return;
+  if(!isMyTurn()) return;         // hard guard: only the active player moves
+  if(G.gameOver) return;
   const p=currentPlayer();
   if(!h.el.classList.contains("moveable")) return;
   // move one step
@@ -1394,15 +1435,14 @@ function onHexClick(h){
 }
 function isMyTurnNow(){
   if(roomCode===null) return true; // local pass-and-play: always my turn
-  const cur=currentPlayer();
-  const mine=cur && cur.id===localPlayerId;
-  if(!mine){
-    $("actionStatus").textContent="⏳ Waiting for "+(cur?cur.name:"…")+" to play...";
-  }
-  return mine;
+  return Boolean(currentPlayer() && currentPlayer().id===localPlayerId);
+}
+function isMyTurn(){
+  return isMyTurnNow();
 }
 function endMovementResolve(){
   G.phase="resolving";
+  $("stepsInfo").textContent="Resolving…";
   updateHUD();
   resolveHex(currentPlayer(), currentPlayer().pos, ()=>{ finishTurn(); });
 }
@@ -1565,6 +1605,8 @@ function advanceTurn(){
   refreshPlayers();
 }
 $("btnEnd").onclick=()=>{
+  if(!isMyTurn()) return;         // hard guard: only the active player ends the turn
+  if(G.gameOver) return;
   if(G.phase==="moving"){ clearHighlights(); endMovementResolve(); return; }
   if(G.phase==="idle"||G.phase==="resolving"){ finishTurn(); }
 };
@@ -1582,6 +1624,8 @@ function canUseSkill(s,p){
   }
 }
 function activateSkill(idx){
+  if(!isMyTurn()) return;         // hard guard: only the active player uses skills
+  if(G.gameOver) return;
   const p=currentPlayer();
   const s=p.skills[idx];
   if(!canUseSkill(s,p)){ return; }
@@ -2308,11 +2352,38 @@ updateMusicBtn();
   // capacity segment for room creation
   const seg=$("segOnlinePlayers");
   let cap=4;
+  // team-count segment for room creation (2 or 3 teams, default 2)
+  const segTeamsOnline=$("segOnlineTeams");
+  let onlineTeamCount=2;
+  for(const n of [2,3]){
+    const b=document.createElement("button");
+    b.textContent=n+" Team"+(n>1?"s":"");
+    if(n===onlineTeamCount)b.classList.add("sel");
+    b.onclick=()=>{
+      onlineTeamCount=n;
+      [...segTeamsOnline.children].forEach(c=>c.classList.remove("sel"));
+      b.classList.add("sel");
+    };
+    segTeamsOnline.appendChild(b);
+  }
   for(let n=2;n<=6;n++){
     const b=document.createElement("button");
     b.textContent=n;
     if(n===cap)b.classList.add("sel");
-    b.onclick=()=>{ cap=n; [...seg.children].forEach(c=>c.classList.remove("sel")); b.classList.add("sel"); };
+    b.onclick=()=>{
+      cap=n;
+      [...seg.children].forEach(c=>c.classList.remove("sel"));
+      b.classList.add("sel");
+      // smart validation: 2 players can only fill 2 teams — force 2 teams and lock 3
+      if(cap===2){
+        onlineTeamCount=2;
+        [...segTeamsOnline.children].forEach(c=>c.classList.remove("sel"));
+        segTeamsOnline.children[0].classList.add("sel");
+        segTeamsOnline.children[1].disabled=true;
+      }else{
+        segTeamsOnline.children[1].disabled=false;
+      }
+    };
     seg.appendChild(b);
   }
   // mode selector: show/hide the right setup panes.
@@ -2356,18 +2427,18 @@ updateMusicBtn();
     const slots=[];
     for(let i=0;i<cap;i++){
       slots.push(i===0
-        ? {joined:true,name,animal,reason,teamIdx:i%2}
-        : {joined:false,name:"",animal:"",reason:"",teamIdx:i%2});
+        ? {joined:true,name,animal,reason,teamIdx:i%onlineTeamCount}
+        : {joined:false,name:"",animal:"",reason:"",teamIdx:i%onlineTeamCount});
     }
     try{
-      await db.collection("rooms").doc(code).set({status:"lobby",players:slots});
+      await db.collection("rooms").doc(code).set({status:"lobby",players:slots,teamCount:onlineTeamCount});
     }catch(e){ alert("Could not create the room: "+e.message); return; }
     $("roomCodeBadge").textContent=code;
     $("roomBadge").textContent="Room: "+code;
     $("roomBadge").classList.remove("hidden");
     $("createOnline").style.display="none";
     $("lobbyBox").style.display="block";
-    renderLobby(slots);
+    renderLobby(slots, onlineTeamCount);
     subscribeRoom();
   };
   // ---- Join Online Room ----
@@ -2398,7 +2469,7 @@ updateMusicBtn();
       $("roomBadge").classList.remove("hidden");
       $("joinOnline").style.display="none";
       $("lobbyBox").style.display="block";
-      renderLobby(data.players);
+      renderLobby(data.players, data.teamCount);
       subscribeRoom();
     }catch(e){ alert("Could not join the room: "+e.message); }
   };
@@ -2416,11 +2487,12 @@ updateMusicBtn();
       const data=doc.data();
       const joined=data.players.filter(p=>p.joined);
       if(joined.length<2){ alert("Need at least 2 players."); return; }
-      // build the actual G state from the lobby roster
+      // apply the room's saved team count (2 or 3) and distribute players evenly
+      const teamCount=Math.min(data.teamCount||2, 3);
       G=freshState();
-      G.teams=TEAM_DEFS.slice(0,2);
+      G.teams=TEAM_DEFS.slice(0,teamCount);
       G.players=joined.map((p,i)=>({id:i,name:p.name,animal:p.animal,reason:p.reason,
-        team:G.teams[p.teamIdx%2],teamIdx:p.teamIdx%2,corner:i%6,hab:0,
+        team:G.teams[i%teamCount],teamIdx:i%teamCount,corner:i%6,hab:0,
         tokens:{Magenta:0,Cyan:0,Yellow:0},skills:[],pos:null,home:null,
         frozen:false,skipNext:false,immune:false}));
       G.skillPool=shuffle(ANIMALS.map(a=>a.id));
@@ -2441,9 +2513,22 @@ updateMusicBtn();
       renderBoard();
       updateHUD();
       log("🌐 Online journey started with "+joined.length+" players!",true);
-      pushState();
-      // flip the room to "playing" — joiners' snapshots will applyRemoteState
-      await db.collection("rooms").doc(roomCode).set({status:"playing"},{merge:true});
+      // store the serialized state as a single JSON string (Firestore rejects nested arrays)
+      lastWriteId="w"+Date.now()+"-"+rnd(9999);
+      const stateJson=JSON.stringify(serializeState());
+      const roomCodeVal=roomCode;
+      const maxPlayers=joined.length;
+      const teamCountFinal=teamCount;
+      await db.collection("rooms").doc(roomCode).set({
+        status:"playing",
+        roomCode:roomCodeVal,
+        players:data.players,            // flat array of plain objects — allowed
+        maxPlayers,
+        teamCount:teamCountFinal,
+        lastWriteId,
+        updatedAt:Date.now(),
+        stateJson
+      },{merge:true});
     }catch(e){ alert("Could not start: "+e.message); }
   };
   // an online joiner whose host already started: detect status flips via subscribeRoom
